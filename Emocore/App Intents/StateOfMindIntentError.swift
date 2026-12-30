@@ -7,6 +7,7 @@ enum StateOfMindIntentError: Swift.Error, CustomLocalizedStringResourceConvertib
     case unauthorized(HKAuthorizationStatus)
     case notFound
     case valenceOutOfRange(Double)
+    case unknownName(String)
 
     var localizedStringResource: LocalizedStringResource {
         switch self {
@@ -27,6 +28,10 @@ enum StateOfMindIntentError: Swift.Error, CustomLocalizedStringResourceConvertib
             }
         case let .valenceOutOfRange(valence): """
             State of Mind valence must be between -1 and 1, but \(valence) is out of that range.
+            """
+        case let .unknownName(name): """
+            "\(name)" isn't one of the labels or associations in the Health app. \
+            Check the spelling, and separate each one with a comma or a new line.
             """
         }
     }
