@@ -1,0 +1,26 @@
+name: Temporary archive check
+on:
+  push:
+    branches: [claude/eloquent-clarke-1f4s72]
+permissions:
+  contents: read
+jobs:
+  archive:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: |
+          xcodebuild -version
+          xcodebuild archive -project Emocore.xcodeproj -scheme Emocore \
+            -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/Emocore.xcarchive" \
+            -skipPackagePluginValidation CODE_SIGNING_ALLOWED=NO
+          app="$RUNNER_TEMP/Emocore.xcarchive/Products/Applications/Emocore.app"
+          codesign --force --sign - --entitlements Emocore/Emocore.entitlements "$app"
+          codesign -d --entitlements - --xml "$app" > "$RUNNER_TEMP/signed.plist"
+          /usr/libexec/PlistBuddy -c 'Print :com.apple.developer.healthkit' "$RUNNER_TEMP/signed.plist"
+          plutil -p "$RUNNER_TEMP/Emocore.xcarchive/Info.plist"
+          cp .github/ExportOptions.plist "$RUNNER_TEMP/u.plist"
+          plutil -replace destination -string upload "$RUNNER_TEMP/u.plist" && plutil -p "$RUNNER_TEMP/u.plist"

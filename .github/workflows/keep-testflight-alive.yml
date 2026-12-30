@@ -1,0 +1,43 @@
+name: Keep TestFlight alive
+
+# TestFlight builds expire after 90 days. Cron can't express "every 80 days", so this checks daily
+# and starts a build once the last successful one is 80 days old. If that build fails, it tries
+# again each day.
+
+on:
+  schedule:
+    - cron: "23 4 * * *"
+  workflow_dispatch:
+
+permissions:
+  actions: write
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      WORKFLOWS: repos/${{ github.repository }}/actions/workflows
+    steps:
+      # GitHub disables scheduled workflows in public repos after 60 days without activity.
+      # Re-enabling the workflow resets that clock (widely relied on, but not documented).
+      - name: Stop GitHub disabling this schedule
+        run: gh api -X PUT "$WORKFLOWS/keep-testflight-alive.yml/enable"
+
+      - name: Build if the last one is about to expire
+        run: |
+          last=$(gh api "$WORKFLOWS/testflight.yml/runs?branch=main&status=success&per_page=1" \
+            --jq '.workflow_runs[0].run_started_at // "1970-01-01T00:00:00Z"')
+          age=$(( ($(date +%s) - $(date -d "$last" +%s)) / 86400 ))
+          echo "Last successful build: $last ($age days ago)"
+
+          if [ "$age" -ge 80 ]; then
+            gh api -X POST "$WORKFLOWS/testflight.yml/dispatches" -f ref=main
+          fi
+
+          # Fail loudly, so that GitHub emails about it while there's still time to fix the build
+          if [ "$age" -ge 83 ]; then
+            echo "::error::No successful TestFlight build in $age days. They expire after 90."
+            exit 1
+          fi

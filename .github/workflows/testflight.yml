@@ -1,0 +1,73 @@
+name: TestFlight
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: testflight
+
+jobs:
+  upload:
+    # Follows GitHub's default Xcode, because Apple raises the minimum SDK for uploads every year
+    runs-on: macos-latest
+    timeout-minutes: 45
+    environment: testflight
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      # Archiving with automatic signing would create a new development certificate on every
+      # fresh runner until the account hits its limit. So we archive unsigned, stamp on the
+      # entitlements ad hoc, and let the export step apply the real (cloud-managed) signature.
+      - name: Archive
+        run: |
+          xcodebuild archive \
+            -project Emocore.xcodeproj \
+            -scheme Emocore \
+            -destination 'generic/platform=iOS' \
+            -archivePath "$RUNNER_TEMP/Emocore.xcarchive" \
+            -skipPackagePluginValidation \
+            CODE_SIGNING_ALLOWED=NO
+          codesign --force --sign - \
+            --entitlements Emocore/Emocore.entitlements \
+            "$RUNNER_TEMP/Emocore.xcarchive/Products/Applications/Emocore.app"
+
+      - name: Sign, check and upload
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
+        run: |
+          key="$RUNNER_TEMP/asc.p8"
+          trap 'rm -f "$key"' EXIT
+          (umask 077 && printf '%s\n' "$ASC_PRIVATE_KEY" > "$key")
+
+          export_archive() {
+            xcodebuild -exportArchive \
+              -archivePath "$RUNNER_TEMP/Emocore.xcarchive" \
+              -exportOptionsPlist "$1" \
+              -exportPath "$2" \
+              -allowProvisioningUpdates \
+              -authenticationKeyPath "$key" \
+              -authenticationKeyID "$ASC_KEY_ID" \
+              -authenticationKeyIssuerID "$ASC_ISSUER_ID"
+          }
+
+          # Export locally first: without the HealthKit entitlement the app installs but can't work
+          export_archive .github/ExportOptions.plist "$RUNNER_TEMP/export"
+          unzip -q "$RUNNER_TEMP/export/Emocore.ipa" -d "$RUNNER_TEMP/ipa"
+          codesign -d --entitlements - --xml "$RUNNER_TEMP/ipa/Payload/Emocore.app" > "$RUNNER_TEMP/signed.plist"
+          if [ "$(/usr/libexec/PlistBuddy -c 'Print :com.apple.developer.healthkit' "$RUNNER_TEMP/signed.plist")" != true ]; then
+            echo "::error::The signed app is missing the HealthKit entitlement, so it wasn't uploaded"
+            exit 1
+          fi
+
+          cp .github/ExportOptions.plist "$RUNNER_TEMP/UploadOptions.plist"
+          plutil -replace destination -string upload "$RUNNER_TEMP/UploadOptions.plist"
+          export_archive "$RUNNER_TEMP/UploadOptions.plist" "$RUNNER_TEMP/upload"
