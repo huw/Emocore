@@ -1,0 +1,91 @@
+name: TestFlight
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    # TestFlight builds expire after 90 days. This is monthly because GitHub disables scheduled
+    # workflows after 60 days without activity, and every second month can be a 62-day gap.
+    - cron: "23 4 1 * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: testflight
+
+jobs:
+  keep-schedule:
+    # Re-enabling the workflow resets GitHub's 60-day clock (widely relied on, but undocumented)
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - run: gh api -X PUT "repos/$GITHUB_REPOSITORY/actions/workflows/testflight.yml/enable"
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+  upload:
+    # Follows GitHub's default Xcode, because Apple raises the minimum SDK for uploads every year
+    runs-on: macos-latest
+    timeout-minutes: 45
+    environment: testflight
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      # Archiving with automatic signing would create a new development certificate on every
+      # fresh runner until the account hits its limit. So we archive unsigned, stamp on the
+      # entitlements ad hoc, and let the export step apply the real (cloud-managed) signature.
+      - name: Archive
+        run: |
+          xcodebuild archive \
+            -project Emocore.xcodeproj \
+            -scheme Emocore \
+            -destination 'generic/platform=iOS' \
+            -archivePath "$RUNNER_TEMP/Emocore.xcarchive" \
+            -skipPackagePluginValidation \
+            CURRENT_PROJECT_VERSION="$(date -u +%Y%m%d%H%M)" \
+            CODE_SIGNING_ALLOWED=NO
+          codesign --force --sign - \
+            --entitlements Emocore/Emocore.entitlements \
+            "$RUNNER_TEMP/Emocore.xcarchive/Products/Applications/Emocore.app"
+
+      - name: Sign, check and upload
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
+          FASTLANE_SKIP_UPDATE_CHECK: 1
+          FASTLANE_OPT_OUT_USAGE: 1
+        run: |
+          key="$RUNNER_TEMP/asc.p8"
+          trap 'rm -f "$key"' EXIT
+          (umask 077 && printf '%s\n' "$ASC_PRIVATE_KEY" > "$key")
+
+          xcodebuild -exportArchive \
+            -archivePath "$RUNNER_TEMP/Emocore.xcarchive" \
+            -exportOptionsPlist .github/ExportOptions.plist \
+            -exportPath "$RUNNER_TEMP/export" \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$key" \
+            -authenticationKeyID "$ASC_KEY_ID" \
+            -authenticationKeyIssuerID "$ASC_ISSUER_ID"
+
+          # Without the HealthKit entitlement the app installs but can't work
+          unzip -q "$RUNNER_TEMP/export/Emocore.ipa" -d "$RUNNER_TEMP/ipa"
+          codesign -d --entitlements - --xml "$RUNNER_TEMP/ipa/Payload/Emocore.app" > "$RUNNER_TEMP/signed.plist"
+          if [ "$(/usr/libexec/PlistBuddy -c 'Print :com.apple.developer.healthkit' "$RUNNER_TEMP/signed.plist")" != true ]; then
+            echo "::error::The signed app is missing the HealthKit entitlement, so it wasn't uploaded"
+            exit 1
+          fi
+
+          if [ "$GITHUB_EVENT_NAME" = schedule ]; then
+            changelog="Monthly rebuild to stop the TestFlight build expiring."
+          else
+            changelog="$(git log -1 --format=%s)"
+          fi
+          fastlane testflight_external key:"$key" ipa:"$RUNNER_TEMP/export/Emocore.ipa" changelog:"$changelog"

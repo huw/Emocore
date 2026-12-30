@@ -1,0 +1,23 @@
+EXTERNAL_GROUP = "External"
+
+desc "Upload a signed build to TestFlight and submit it to the external testers"
+lane :testflight_external do |options|
+  app_store_connect_api_key(
+    key_id: ENV.fetch("ASC_KEY_ID"),
+    issuer_id: ENV.fetch("ASC_ISSUER_ID"),
+    key_filepath: options.fetch(:key)
+  )
+
+  # upload_to_testflight silently skips groups that don't exist, which would let the build expire
+  groups = Spaceship::ConnectAPI::App.find("cool.huw.emocore").get_beta_groups.map(&:name)
+  unless groups.include?(EXTERNAL_GROUP)
+    UI.user_error!("No TestFlight group called '#{EXTERNAL_GROUP}'. Found: #{groups.join(', ')}")
+  end
+
+  upload_to_testflight(
+    ipa: options.fetch(:ipa),
+    groups: [EXTERNAL_GROUP],
+    distribute_external: true,
+    changelog: options.fetch(:changelog)
+  )
+end
