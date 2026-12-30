@@ -12,14 +12,14 @@ on:
   workflow_dispatch:
     inputs:
       branch:
-        description: Branch to test with the Internal group (leave empty to send main to External)
+        description: Branch to send to Internal (or pick it above). Leave both on main to send to External.
         type: string
 
 permissions:
   contents: read
 
 concurrency:
-  group: testflight-${{ inputs.branch || 'main' }}
+  group: testflight-${{ inputs.branch || github.ref_name }}
 
 jobs:
   keep-schedule:
@@ -39,17 +39,19 @@ jobs:
     timeout-minutes: 45
     environment: testflight
     env:
-      BRANCH: ${{ inputs.branch }}
+      # Empty for main. Anything else only ever goes to the Internal group.
+      BRANCH: ${{ inputs.branch || (github.ref != 'refs/heads/main' && github.ref_name) || '' }}
     steps:
       - uses: actions/checkout@v7
         with:
+          ref: main
           persist-credentials: false
           fetch-depth: 0
 
-      # Always run from main, so the environment can stay limited to it. This only accepts branches
-      # in this repo, because the code runs on the same machine as the App Store Connect key.
+      # Test what merging would give us. This only accepts branches in this repo, because the code
+      # runs on the same machine as the App Store Connect key.
       - name: Merge the branch being tested
-        if: inputs.branch
+        if: env.BRANCH != ''
         run: |
           git config user.name github-actions
           git config user.email github-actions@users.noreply.github.com
