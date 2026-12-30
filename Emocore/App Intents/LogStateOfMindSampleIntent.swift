@@ -126,9 +126,7 @@ struct LogStateOfMindSampleIntent: AppIntent {
         }
 
         let allAssociations = try StateOfMind.Association.adding(associationText, to: self.associations)
-        let associations = allAssociations.compactMap {
-            $0.toHKStateOfMindAssociation
-        }
+        let associations = allAssociations.compactMap { $0.toHKStateOfMindAssociation }
         guard associations.count == allAssociations.count else {
             throw Error.unknown("Couldn't convert intent associations to HealthKit associations")
         }
