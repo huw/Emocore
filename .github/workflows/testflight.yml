@@ -58,13 +58,13 @@ jobs:
         env:
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
-          ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
           FASTLANE_SKIP_UPDATE_CHECK: 1
           FASTLANE_OPT_OUT_USAGE: 1
         run: |
           key="$RUNNER_TEMP/asc.p8"
           trap 'rm -f "$key"' EXIT
-          (umask 077 && printf '%s\n' "$ASC_PRIVATE_KEY" > "$key")
+          (umask 077 && printf '%s\n' "$ASC_KEY_P8" > "$key")
 
           xcodebuild -exportArchive \
             -archivePath "$RUNNER_TEMP/Emocore.xcarchive" \
