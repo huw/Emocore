@@ -1,7 +1,5 @@
-EXTERNAL_GROUP = "External"
-
-desc "Upload a signed build to TestFlight and submit it to the external testers"
-lane :testflight_external do |options|
+desc "Upload a signed build to one TestFlight group. External groups also need Apple's beta review."
+lane :testflight_group do |options|
   app_store_connect_api_key(
     key_id: ENV.fetch("ASC_KEY_ID"),
     issuer_id: ENV.fetch("ASC_ISSUER_ID"),
@@ -9,15 +7,18 @@ lane :testflight_external do |options|
   )
 
   # upload_to_testflight silently skips groups that don't exist, which would let the build expire
-  groups = Spaceship::ConnectAPI::App.find("cool.huw.emocore").get_beta_groups.map(&:name)
-  unless groups.include?(EXTERNAL_GROUP)
-    UI.user_error!("No TestFlight group called '#{EXTERNAL_GROUP}'. Found: #{groups.join(', ')}")
-  end
+  name = options.fetch(:group)
+  groups = Spaceship::ConnectAPI::App.find("cool.huw.emocore").get_beta_groups
+  group = groups.find { |candidate| candidate.name == name }
+  UI.user_error!("No TestFlight group called '#{name}'. Found: #{groups.map(&:name).join(', ')}") unless group
 
+  external = !group.is_internal_group
   upload_to_testflight(
     ipa: options.fetch(:ipa),
-    groups: [EXTERNAL_GROUP],
-    distribute_external: true,
+    # Apple rejects adding builds to groups with automatic distribution, which get every build anyway
+    groups: group.has_access_to_all_builds ? nil : [name],
+    distribute_external: external,
+    submit_beta_review: external,
     changelog: options.fetch(:changelog)
   )
 end

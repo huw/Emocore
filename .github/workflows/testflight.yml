@@ -3,17 +3,23 @@ name: TestFlight
 on:
   push:
     branches: [main]
+    # Don't send testers a new build when the app hasn't changed
+    paths: [Emocore/**, Emocore.xcodeproj/**]
   schedule:
     # TestFlight builds expire after 90 days. This is monthly because GitHub disables scheduled
     # workflows after 60 days without activity, and every second month can be a 62-day gap.
     - cron: "23 4 1 * *"
   workflow_dispatch:
+    inputs:
+      branch:
+        description: Branch to test with the Internal group (leave empty to send main to External)
+        type: string
 
 permissions:
   contents: read
 
 concurrency:
-  group: testflight
+  group: testflight-${{ inputs.branch || 'main' }}
 
 jobs:
   keep-schedule:
@@ -32,10 +38,23 @@ jobs:
     runs-on: macos-latest
     timeout-minutes: 45
     environment: testflight
+    env:
+      BRANCH: ${{ inputs.branch }}
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+          fetch-depth: 0
+
+      # Always run from main, so the environment can stay limited to it. This only accepts branches
+      # in this repo, because the code runs on the same machine as the App Store Connect key.
+      - name: Merge the branch being tested
+        if: inputs.branch
+        run: |
+          git config user.name github-actions
+          git config user.email github-actions@users.noreply.github.com
+          git fetch origin "refs/heads/$BRANCH"
+          git merge --no-edit FETCH_HEAD
 
       # Archiving with automatic signing would create a new development certificate on every
       # fresh runner until the account hits its limit. So we archive unsigned, stamp on the
@@ -83,9 +102,13 @@ jobs:
             exit 1
           fi
 
-          if [ "$GITHUB_EVENT_NAME" = schedule ]; then
+          group=External
+          if [ -n "$BRANCH" ]; then
+            group=Internal
+            changelog="Test build of $BRANCH"
+          elif [ "$GITHUB_EVENT_NAME" = schedule ]; then
             changelog="Monthly rebuild to stop the TestFlight build expiring."
           else
             changelog="$(git log -1 --format=%s)"
           fi
-          fastlane testflight_external key:"$key" ipa:"$RUNNER_TEMP/export/Emocore.ipa" changelog:"$changelog"
+          fastlane testflight_group group:"$group" key:"$key" ipa:"$RUNNER_TEMP/export/Emocore.ipa" changelog:"$changelog"
