@@ -54,6 +54,27 @@ struct LogStateOfMindSampleIntent: AppIntent {
     )
     var associations: [StateOfMind.Association]?
 
+    // Shortcuts can't pass variables to enum lists, so these let people set them while the shortcut is running
+    @Parameter(
+        title: "Labels as Text",
+        description: """
+        Labels to add to any chosen above, separated by commas or new lines (ex. 'Happy, Hopeful'). \
+        Unlike the list above, this can be set with a variable.
+        """,
+        requestValueDialog: "Which labels best describe this feeling?"
+    )
+    var labelText: String?
+
+    @Parameter(
+        title: "Associations as Text",
+        description: """
+        Associations to add to any chosen above, separated by commas or new lines (ex. 'Work, Self-Care'). \
+        Unlike the list above, this can be set with a variable.
+        """,
+        requestValueDialog: "Which associations are having the biggest impact on you?"
+    )
+    var associationText: String?
+
     @Parameter(
         title: "Override past daily mood time to 10pm",
         description: """
@@ -71,12 +92,16 @@ struct LogStateOfMindSampleIntent: AppIntent {
                 Summary("Log \(\.$kind) of valence \(\.$valence) at \(\.$date)") {
                     \.$labels
                     \.$associations
+                    \.$labelText
+                    \.$associationText
                 }
             }
             DefaultCase {
                 Summary("Log \(\.$kind) of valence \(\.$valence) at \(\.$date)") {
                     \.$labels
                     \.$associations
+                    \.$labelText
+                    \.$associationText
                     \.$shouldOverridePastDailyMoodTime
                 }
             }
@@ -94,15 +119,17 @@ struct LogStateOfMindSampleIntent: AppIntent {
         }
 
         // For the lists, start by filtering out anything that doesn't convert, then throw if anything got filtered
-        let labels = (labels ?? []).compactMap { $0.toHKStateOfMindLabel }
-        guard labels.count == (self.labels?.count ?? 0) else {
+        let allLabels = try StateOfMind.Label.adding(labelText, to: self.labels)
+        let labels = allLabels.compactMap { $0.toHKStateOfMindLabel }
+        guard labels.count == allLabels.count else {
             throw Error.unknown("Couldn't convert intent labels to HealthKit labels")
         }
 
-        let associations = (associations ?? []).compactMap {
+        let allAssociations = try StateOfMind.Association.adding(associationText, to: self.associations)
+        let associations = allAssociations.compactMap {
             $0.toHKStateOfMindAssociation
         }
-        guard associations.count == (self.associations?.count ?? 0) else {
+        guard associations.count == allAssociations.count else {
             throw Error.unknown("Couldn't convert intent associations to HealthKit associations")
         }
 
