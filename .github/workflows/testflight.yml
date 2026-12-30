@@ -3,6 +3,10 @@ name: TestFlight
 on:
   push:
     branches: [main]
+  schedule:
+    # TestFlight builds expire after 90 days. This is monthly because GitHub disables scheduled
+    # workflows after 60 days without activity, and every second month can be a 62-day gap.
+    - cron: "23 4 1 * *"
   workflow_dispatch:
 
 permissions:
@@ -12,6 +16,17 @@ concurrency:
   group: testflight
 
 jobs:
+  keep-schedule:
+    # Re-enabling the workflow resets GitHub's 60-day clock (widely relied on, but undocumented)
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - run: gh api -X PUT "repos/$GITHUB_REPOSITORY/actions/workflows/testflight.yml/enable"
+        env:
+          GH_TOKEN: ${{ github.token }}
+
   upload:
     # Follows GitHub's default Xcode, because Apple raises the minimum SDK for uploads every year
     runs-on: macos-latest
