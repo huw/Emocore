@@ -11,7 +11,7 @@
 	<key>teamID</key>
 	<string>3SS657D8VD</string>
 	<key>manageAppVersionAndBuildNumber</key>
-	<true/>
+	<false/>
 	<key>uploadSymbols</key>
 	<true/>
 </dict>
