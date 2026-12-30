@@ -1,0 +1,25 @@
+name: Temporary PR compile check
+on:
+  push:
+    branches: [claude/eloquent-clarke-1f4s72]
+permissions:
+  contents: read
+jobs:
+  compile:
+    strategy:
+      fail-fast: false
+      matrix:
+        prs: ["11", "12", "11 12"]
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - run: |
+          git config user.name ci && git config user.email ci@example.invalid
+          for n in ${{ matrix.prs }}; do git fetch -q origin "pull/$n/head" && git merge -q --no-edit FETCH_HEAD; done
+          git log --oneline -5
+          xcodebuild build -project Emocore.xcodeproj -scheme Emocore -configuration Release \
+            -destination 'generic/platform=iOS' -skipPackagePluginValidation CODE_SIGNING_ALLOWED=NO
