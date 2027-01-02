@@ -34,8 +34,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
 
   upload:
-    # Follows GitHub's default Xcode, because Apple raises the minimum SDK for uploads every year
-    runs-on: macos-latest
+    # Apple raises the minimum SDK for uploads every spring, so move to the next xcode-NN each autumn.
+    # There's no label for the latest one, and macos-latest is still on Xcode 26.
+    runs-on: xcode-27
     timeout-minutes: 45
     environment: testflight
     env:
@@ -57,6 +58,14 @@ jobs:
           git config user.email github-actions@users.noreply.github.com
           git fetch origin "refs/heads/$BRANCH"
           git merge --no-edit FETCH_HEAD
+
+      # GitHub's default can lag behind. This skips betas and release candidates.
+      - name: Use the newest Xcode
+        run: |
+          newest=$(find /Applications -maxdepth 1 -type d -name 'Xcode_*.app' \
+            | sed -nE 's|^/Applications/Xcode_([0-9.]+)\.app$|\1|p' | sort -V | tail -1)
+          sudo xcode-select --switch "/Applications/Xcode_$newest.app"
+          xcodebuild -version
 
       # Archiving with automatic signing would create a new development certificate on every
       # fresh runner until the account hits its limit. So we archive unsigned, stamp on the
